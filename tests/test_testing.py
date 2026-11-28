@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 import spoc
-from spoc.testing import ProjectTree, isolated, mode
+from spoc.testing import ProjectTree, isolated
 
 pytest_plugins = ["pytester"]
 
@@ -223,7 +223,7 @@ def test_mode_override_applies_and_reverts(tmp_path):
     ).build(tmp_path)
     original = (base / "config" / "spoc.toml").read_bytes()
 
-    with mode(base, "staging"), isolated(base, "models") as fw:
+    with isolated(base, "models", mode="staging") as fw:
         assert fw.config is not None
         assert fw.config.project["mode"] == "staging"
         assert fw.installed_apps == []
@@ -244,11 +244,6 @@ def test_toml_emission_without_extra_names_it(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "tomli_w", None)
     with pytest.raises(MissingDependencyError, match=r"spoc\[toml\]"):
         dump_toml({"spoc": {"mode": "development"}})
-
-
-def test_mode_override_without_config_file_refuses(tmp_path):
-    with pytest.raises(FileNotFoundError), mode(tmp_path, "staging"):
-        pass  # pragma: no cover
 
 
 # ── Pytest plugin ─────────────────────────────────────────────────────────

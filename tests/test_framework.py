@@ -11,9 +11,8 @@ from dataclasses import dataclass
 import pytest
 
 import spoc
-import spoc.testing
 from spoc import Framework, KindSpec
-from spoc.core.config import DEFAULT_MODES
+from spoc.core.config import DEFAULT_MODES, validate_modes
 from spoc.core.declaration import get_info
 from spoc.core.exceptions import (
     AppNotFoundError,
@@ -657,16 +656,20 @@ def test_mode_cascade():
     assert collect("production", apps, DEFAULT_MODES) == ["auth"]
 
 
+def _validate(mode: str, apps: dict, modes: dict) -> None:
+    validate_modes({"apps": apps, "modes": modes}, mode, "file", None)
+
+
 def test_unknown_mode_is_refused():
     """A mode typo must not silently install zero apps."""
     with pytest.raises(ConfigurationError, match="prod"):
-        Framework._collect_apps("prod", {"development": ["demo"]}, DEFAULT_MODES)
+        _validate("prod", {"development": ["demo"]}, DEFAULT_MODES)
 
 
 def test_unknown_apps_group_is_refused():
     """An app list stranded under a misspelled mode is a defect, not dead config."""
     with pytest.raises(ConfigurationError, match="developmnet"):
-        Framework._collect_apps("development", {"developmnet": ["demo"]}, DEFAULT_MODES)
+        _validate("development", {"developmnet": ["demo"]}, DEFAULT_MODES)
 
 
 def test_custom_mode_set_cascades_as_declared():
@@ -678,7 +681,7 @@ def test_custom_mode_set_cascades_as_declared():
 def test_cascade_entry_must_name_a_declared_mode():
     modes = {**DEFAULT_MODES, "test": ["test", "prod"]}
     with pytest.raises(ConfigurationError, match=r"spoc\.modes\.test"):
-        Framework._collect_apps("test", {}, modes)
+        _validate("test", {}, modes)
 
 
 def test_declared_modes_merge_over_the_default_triple(tmp_path):
@@ -689,11 +692,10 @@ def test_declared_modes_merge_over_the_default_triple(tmp_path):
         "modeapp",
         config={"modes": {"test": ["test", "development"]}},
     )
-    with spoc.testing.mode(base, "test"):
-        fw = Framework("models").start(base)
-        # `test` cascades into development, whose app list holds the one app.
-        assert [c.identifier for c in fw.registry] == ["models:modeapp.post"]
-        fw.shutdown()
+    fw = Framework("models").start(base, mode="test")
+    # `test` cascades into development, whose app list holds the one app.
+    assert [c.identifier for c in fw.registry] == ["models:modeapp.post"]
+    fw.shutdown()
 
 
 def test_mode_typo_fails_start_instead_of_booting_empty(tmp_path):

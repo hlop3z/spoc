@@ -30,7 +30,9 @@ __all__ = ["collected", "project", "projection_of"]
 
 
 @contextmanager
-def collected(framework: Framework, base_dir: Path | str) -> Iterator[Framework]:
+def collected(
+    framework: Framework, base_dir: Path | str, mode: str | None = None
+) -> Iterator[Framework]:
     """Run `framework`'s discovery phase, yield it, and reset it afterwards.
 
     Discovery runs; initialization does not. The framework returns to its
@@ -43,7 +45,7 @@ def collected(framework: Framework, base_dir: Path | str) -> Iterator[Framework]
     seam the stub generator shares — one definition of what a describing boot
     even is.
     """
-    with discovery_only(framework, base_dir) as discovered:
+    with discovery_only(framework, base_dir, mode) as discovered:
         yield discovered
 
 
@@ -62,10 +64,12 @@ def projection_of(framework: Framework) -> Projection:
 
 
 def project(
-    base_dir: Path | str, framework_ref: str = DEFAULT_FRAMEWORK_REF
+    base_dir: Path | str,
+    framework_ref: str = DEFAULT_FRAMEWORK_REF,
+    mode: str | None = None,
 ) -> Projection:
     """Describe the project at `base_dir`, importing and registering nothing
-    that outlives the call.
+    that outlives the call. `mode` is :meth:`Framework.start`'s.
 
     The isolation scope is the same one every other dry-boot operation uses:
     ``sys.path`` and ``sys.modules`` are restored, and the framework is reset,
@@ -75,5 +79,5 @@ def project(
     with import_state():
         sys.path.insert(0, str(base))
         framework = locate_framework(framework_ref)
-        with collected(framework, base) as discovered:
+        with collected(framework, base, mode) as discovered:
             return projection_of(discovered)

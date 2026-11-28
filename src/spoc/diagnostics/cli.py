@@ -39,6 +39,14 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
         ),
     )
     parser.add_argument(
+        "--mode",
+        default=None,
+        help=(
+            "Boot this mode instead of spoc.mode, without touching the file "
+            "(default: SPOC_MODE if set, else spoc.mode)."
+        ),
+    )
+    parser.add_argument(
         "--json",
         dest="as_json",
         action="store_true",
@@ -60,7 +68,7 @@ def _emit(document: dict[str, Any]) -> None:
 
 
 def _run_check(args: argparse.Namespace) -> int:
-    report = check(args.path, args.framework)
+    report = check(args.path, args.framework, mode=args.mode)
     if args.as_json:
         _emit(report.to_dict())
         return 0 if report.ok else 1
@@ -76,7 +84,11 @@ def _run_check(args: argparse.Namespace) -> int:
 
 def _run_list(args: argparse.Namespace) -> int:
     records = list_records(
-        args.path, args.framework, kind=args.kind, namespace=args.namespace
+        args.path,
+        args.framework,
+        kind=args.kind,
+        namespace=args.namespace,
+        mode=args.mode,
     )
     if args.as_json:
         # Each entry is the projection document's component object, so the
@@ -97,7 +109,7 @@ def _run_list(args: argparse.Namespace) -> int:
 
 
 def _run_explain(args: argparse.Namespace) -> int:
-    record = explain(args.identifier, args.path, args.framework)
+    record = explain(args.identifier, args.path, args.framework, mode=args.mode)
     if args.as_json:
         _emit(
             {

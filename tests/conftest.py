@@ -25,6 +25,17 @@ MODELS_BODY = """
 """
 
 
+@pytest.fixture(autouse=True)
+def no_ambient_mode(monkeypatch: pytest.MonkeyPatch):
+    """A `SPOC_MODE` in the developer's shell or in CI must not re-mode the suite.
+
+    Every tree the suite builds states its own mode, and `SPOC_MODE` beats the
+    file. Tests that exercise the variable set it themselves through
+    `monkeypatch`, which this leaves free to do.
+    """
+    monkeypatch.delenv("SPOC_MODE", raising=False)
+
+
 @pytest.fixture
 def clean_sys_path_and_modules():
     """Keep app imports from leaking between tests.

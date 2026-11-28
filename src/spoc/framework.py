@@ -41,8 +41,11 @@ from typing import Any, cast
 from .core.config import (
     DEFAULT_MODE,
     DEFAULT_MODES,
+    ModeSource,
     load_environment,
-    load_spoc_toml,
+    read_spoc_toml,
+    resolve_mode,
+    validate_modes,
 )
 from .core.declaration import (
     KindHandle,
@@ -83,11 +86,17 @@ class Config:
     ``tables`` holds every top-level table in ``spoc.toml`` other than ``[spoc]``,
     as parsed — the kernel neither validates nor reads them. Validating them is the
     application's job, through whatever schema tool it adopts.
+
+    ``project["mode"]`` is the mode this boot actually ran, override included.
+    ``mode_source`` says where it came from: ``"argument"`` (``start(mode=)``),
+    ``"environment"`` (``SPOC_MODE``), ``"file"`` (``spoc.mode``), or
+    ``"default"`` (nothing named one).
     """
 
     project: dict[str, Any]
     environment: dict[str, Any]
     tables: dict[str, Any] = field(default_factory=dict)
+    mode_source: ModeSource = "file"
 
 
 #: Separates an app's module path from an explicitly stated namespace. Python's
@@ -154,15 +163,26 @@ def _claim(owners: dict[str, str], namespace: str, package: str) -> None:
         )
 
 
-def _build_config(base_dir: Path, echo: bool = False) -> Config:
-    loaded = load_spoc_toml(base_dir, echo=echo)
-    spoc_table = loaded.get("spoc", {})
+def _build_config(
+    base_dir: Path, mode: str | None = None, echo: bool = False
+) -> Config:
+    """Read the file, settle the active mode, validate it, then read its env.
+
+    The override is written into ``project["mode"]``, so every later reader
+    (the app cascade, ``fw.config``) sees the one mode this boot runs. The
+    order matters: the mode names a file under ``.env``, so it is checked
+    against the declared mode set before anything is opened by that name.
+    """
+    loaded = read_spoc_toml(base_dir, echo=echo)
+    spoc_table = loaded.data["spoc"]
+    active, source = resolve_mode(loaded.declared_mode, mode)
+    spoc_table["mode"] = active
+    validate_modes(spoc_table, active, source, loaded.path)
     return Config(
         project=spoc_table,
-        environment=load_environment(
-            base_dir, spoc_table.get("mode", DEFAULT_MODE), echo=echo
-        ),
-        tables={k: v for k, v in loaded.items() if k != "spoc"},
+        environment=load_environment(base_dir, active, echo=echo),
+        tables={k: v for k, v in loaded.data.items() if k != "spoc"},
+        mode_source=source,
     )
 
 
@@ -335,8 +355,12 @@ class Framework:
 
     # ── Lifecycle ─────────────────────────────────────────────────────────
 
-    def start(self, base_dir: Path | str) -> Framework:
+    def start(self, base_dir: Path | str, mode: str | None = None) -> Framework:
         """Boot the project rooted at `base_dir`.
+
+        `mode` boots that mode instead of ``spoc.mode``, for this boot only and
+        without touching the file. Without it, ``SPOC_MODE`` overrides the
+        file; with it, the argument wins over both.
 
         A failed boot is rolled back: modules that came up are torn down and the
         framework returns to its inert pre-start state, so the caller can fix
@@ -348,7 +372,7 @@ class Framework:
 
             base_dir = Path(base_dir)
             try:
-                self._boot_discovery(base_dir)
+                self._boot_discovery(base_dir, mode)
                 self.loader.initialize(self._hooks(), self._components_for())
             except BaseException:
                 self._rollback()
@@ -357,8 +381,10 @@ class Framework:
             self._started = True
             return self
 
-    async def astart(self, base_dir: Path | str) -> Framework:
+    async def astart(self, base_dir: Path | str, mode: str | None = None) -> Framework:
         """Asynchronous :meth:`start`: awaits coroutine hooks and module code.
+
+        `mode` means what it means for :meth:`start`.
 
         Discovery is the same synchronous work — configuration reads and module
         imports run on the calling thread and do not yield to the event loop.
@@ -372,7 +398,7 @@ class Framework:
 
             base_dir = Path(base_dir)
             try:
-                self._boot_discovery(base_dir)
+                self._boot_discovery(base_dir, mode)
                 await self.loader.ainitialize(self._hooks(), self._components_for())
             except BaseException:
                 await self._arollback()
@@ -454,7 +480,7 @@ class Framework:
 
     # ── Boot steps (private) ──────────────────────────────────────────────
 
-    def _boot_discovery(self, base_dir: Path) -> None:
+    def _boot_discovery(self, base_dir: Path, mode: str | None = None) -> None:
         """The synchronous boot phases shared by both lifecycle paths:
         configuration, app registration, discovery, and ready callbacks."""
         # A failed boot's contract is "fix the cause and start again" — the
@@ -462,7 +488,7 @@ class Framework:
         # import system's directory caches would otherwise still hide.
         importlib.invalidate_caches()
         self.base_dir = base_dir
-        config = _build_config(base_dir, self.echo)
+        config = _build_config(base_dir, mode, self.echo)
         self.config = config
         # Namespaces are claimed from the full app list before anything is
         # imported, so a contested one fails with nothing registered rather
@@ -585,26 +611,10 @@ class Framework:
     ) -> list[str]:
         """Cascaded app list for a mode, order preserved, first wins.
 
-        The mode set itself is configuration (``[spoc.modes]``, merged over the
-        default triple). The active mode, every ``[spoc.apps]`` key, and every
-        cascade entry must name a mode in that effective set: a typo would
-        otherwise silently install nothing (or strand an app list).
+        Every name here is already known: the mode set was validated when the
+        configuration was built (:func:`~spoc.core.config.validate_modes`),
+        before the environment file was opened.
         """
-        valid = ", ".join(modes)
-        if mode not in modes:
-            raise ConfigurationError(f"Unknown mode {mode!r}. Valid modes: {valid}")
-        for group in declared:
-            if group not in modes:
-                raise ConfigurationError(
-                    f"Unknown mode {group!r} in [spoc.apps]. Valid modes: {valid}"
-                )
-        for name, cascade in modes.items():
-            for entry in cascade:
-                if entry not in modes:
-                    raise ConfigurationError(
-                        f"Unknown mode {entry!r} in the cascade of "
-                        f"[spoc.modes.{name}]. Valid modes: {valid}"
-                    )
         installed: list[str] = []
         seen: set[str] = set()
         for source in modes[mode]:
@@ -678,7 +688,9 @@ class Framework:
 
 
 @contextmanager
-def discovery_only(framework: Framework, base_dir: Path | str) -> Iterator[Framework]:
+def discovery_only(
+    framework: Framework, base_dir: Path | str, mode: str | None = None
+) -> Iterator[Framework]:
     """The collect-only half of ``start()`` — the one sanctioned split of a boot.
 
     Discovery runs; initialization does not; the framework returns to its inert
@@ -704,7 +716,7 @@ def discovery_only(framework: Framework, base_dir: Path | str) -> Iterator[Frame
         )
     with framework._transitions.hold("describe()"):
         try:
-            framework._boot_discovery(Path(base_dir))
+            framework._boot_discovery(Path(base_dir), mode)
             yield framework
         finally:
             # Leave nothing behind that an ordinary start would not have.

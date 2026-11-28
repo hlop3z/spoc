@@ -133,6 +133,27 @@ already-parsed table) is [Validate Your Settings](../how-to/validate-settings.md
 A typo inside `[spoc]` still refuses to boot, loudly. A typo inside your own
 table is yours to catch — at the boundary, before the bad value travels.
 
+## Choosing the mode at boot
+
+`spoc.mode` in the file is the default, not the only choice. Two overrides
+pick a different mode without touching the file:
+
+- **For one boot:** `framework.start(BASE_DIR, mode="staging")`. The
+  argument lasts for that boot only, and `astart()` takes it too.
+- **For the whole process:** set `SPOC_MODE`. One image can then run
+  each deployment in its own mode. An empty value counts as unset.
+
+```bash
+SPOC_MODE=staging python main.py
+spoc check --mode production    # check, list, explain, projection, stubs
+```
+
+The argument wins over `SPOC_MODE`, which wins over the file.
+`framework.config.project["mode"]` is the mode that actually booted, and
+`framework.config.mode_source` says where it came from: `"argument"`,
+`"environment"`, `"file"`, or `"default"`. A mode that isn't in the mode set
+refuses to boot, and the error names where it came from.
+
 ## Per-mode environment values
 
 Beside the settings file, SPOC loads one small TOML file per mode from
@@ -169,6 +190,7 @@ framework = spoc.Framework()
 framework.start(BASE_DIR)
 
 print(framework.config.project["debug"])             # True — the [spoc] table
+print(framework.config.mode_source)                  # file — where the mode came from
 print(framework.config.environment["database_url"])  # the active mode's env file
 print(framework.config.tables["myapp"])              # your tables, as parsed
 print(framework.installed_apps)                      # [] — none installed here

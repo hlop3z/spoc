@@ -1,5 +1,5 @@
 """
-Isolation and mode-override scopes, promoted from the suite's proven fixtures.
+Isolation scopes, promoted from the suite's proven fixtures.
 
 Everything here composes the kernel's public API. The isolation scope owns the
 process state a boot mutates — import search paths and loaded modules — and
@@ -10,7 +10,6 @@ guarantees restoration on every exit path; the kernel itself never touches
 from __future__ import annotations
 
 import sys
-import tomllib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -19,7 +18,7 @@ from typing import Any
 from ..core.declaration import KindSpec
 from ..framework import Framework
 
-__all__ = ["MissingDependencyError", "import_state", "isolated", "mode"]
+__all__ = ["MissingDependencyError", "import_state", "isolated"]
 
 
 class MissingDependencyError(ImportError):
@@ -72,6 +71,7 @@ def isolated(
     *kinds: str | KindSpec,
     framework: Framework | None = None,
     start: bool = True,
+    mode: str | None = None,
 ) -> Iterator[Framework]:
     """Yield a framework booted against `base_dir`, torn down on every exit.
 
@@ -85,6 +85,13 @@ def isolated(
     ``framework=`` to configure declaration (hooks, :class:`KindSpec`) first —
     stating both is contradictory and refused. ``start=False`` yields an inert
     framework for tests that exercise boot itself.
+
+    ``mode=`` boots that mode instead of the tree's ``spoc.mode``. Nothing is
+    written to the tree, so concurrent scopes in separate processes (such as
+    pytest-xdist workers) can boot one tree in different modes. Scopes on
+    threads of one process still share ``sys.path`` and ``sys.modules``, so
+    run those one after another. Without ``mode=``, ``SPOC_MODE`` applies
+    exactly as it does to a real boot.
     """
     if framework is not None and kinds:
         raise ValueError("state kinds or pass a prebuilt framework, not both")
@@ -95,38 +102,8 @@ def isolated(
         sys.path.insert(0, str(base))
         try:
             if start:
-                fw.start(base)
+                fw.start(base, mode)
             yield fw
         finally:
             if fw.started:
                 fw.shutdown()
-
-
-def _config_path(base_dir: Path) -> Path:
-    """The tree's config file, in the kernel's own search order."""
-    for candidate in (base_dir / "config" / "spoc.toml", base_dir / "spoc.toml"):
-        if candidate.exists():
-            return candidate
-    raise FileNotFoundError(
-        f"no spoc.toml under {base_dir} (looked in config/spoc.toml and spoc.toml)"
-    )
-
-
-@contextmanager
-def mode(base_dir: Path | str, mode_name: str) -> Iterator[Path]:
-    """Run the body with the tree's declared mode swapped to `mode_name`.
-
-    Rewrites ``spoc.mode`` in the tree's ``spoc.toml`` on entry and restores
-    the file's original bytes on exit, so mode-dependent behavior can be
-    exercised without permanently altering the tree. Boot inside the scope —
-    the kernel reads the file at ``start()``.
-    """
-    path = _config_path(Path(base_dir))
-    original = path.read_bytes()
-    config = tomllib.loads(original.decode("utf-8"))
-    config.setdefault("spoc", {})["mode"] = mode_name
-    path.write_text(dump_toml(config), encoding="utf-8")
-    try:
-        yield path
-    finally:
-        path.write_bytes(original)

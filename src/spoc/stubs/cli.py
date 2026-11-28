@@ -35,7 +35,7 @@ def _run_stubs(args: argparse.Namespace) -> int:
     from . import generate, verify
 
     if args.check:
-        report = verify(args.path, args.framework, strict=args.strict)
+        report = verify(args.path, args.framework, strict=args.strict, mode=args.mode)
         if report.ok:
             print(
                 f"OK: {report.path.name} is current "
@@ -46,7 +46,7 @@ def _run_stubs(args: argparse.Namespace) -> int:
         print(f"stubs: {report.reason}", file=sys.stderr)
         return 1
 
-    report = generate(args.path, args.framework, strict=args.strict)
+    report = generate(args.path, args.framework, strict=args.strict, mode=args.mode)
     print(
         f"wrote {report.path} ({report.entries} identifiers)"
         f"{_degraded_note(report.degraded, report.entries)}"
@@ -97,6 +97,14 @@ def register(subcommands: argparse._SubParsersAction[argparse.ArgumentParser]) -
         help=(
             "module.path:attribute holding the Framework "
             f"(default: {DEFAULT_FRAMEWORK_REF}, what `spoc init` emits)."
+        ),
+    )
+    parser.add_argument(
+        "--mode",
+        default=None,
+        help=(
+            "Boot this mode instead of spoc.mode, without touching the file "
+            "(default: SPOC_MODE if set, else spoc.mode)."
         ),
     )
     parser.add_argument(

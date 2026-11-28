@@ -86,11 +86,11 @@ class CheckReport:
         }
 
 
-def _start_any(fw: Framework, base: Path) -> str:
+def _start_any(fw: Framework, base: Path, mode: str | None = None) -> str:
     """Boot on the sync path and say so. The async fallback lives at the two
     call boundaries, which catch :class:`CoroutineLifecycleError` and decide
     whether the refusal is a finding."""
-    fw.start(base)
+    fw.start(base, mode)
     return "sync"
 
 
@@ -104,7 +104,7 @@ def _teardown(fw: Framework, booted: str | None) -> None:
 
 @contextmanager
 def _booted(
-    base_dir: Path | str, framework_ref: str
+    base_dir: Path | str, framework_ref: str, mode: str | None = None
 ) -> Iterator[tuple[Framework, str]]:
     """Locate, boot (either lifecycle path), yield, tear everything down."""
     base = Path(base_dir)
@@ -112,9 +112,9 @@ def _booted(
         sys.path.insert(0, str(base))
         fw = locate_framework(framework_ref)
         try:
-            booted = _start_any(fw, base)
+            booted = _start_any(fw, base, mode)
         except CoroutineLifecycleError:
-            asyncio.run(fw.astart(base))
+            asyncio.run(fw.astart(base, mode))
             booted = "async"
         try:
             yield fw, booted
@@ -123,10 +123,13 @@ def _booted(
 
 
 def check(
-    base_dir: Path | str, framework_ref: str = DEFAULT_FRAMEWORK_REF
+    base_dir: Path | str,
+    framework_ref: str = DEFAULT_FRAMEWORK_REF,
+    mode: str | None = None,
 ) -> CheckReport:
     """Validate a project before runtime; every finding is gathered, none
-    stops the rest from being looked for."""
+    stops the rest from being looked for. `mode` checks the project as booted
+    in that mode (see :meth:`Framework.start`)."""
     base = Path(base_dir)
     findings: list[Finding] = []
 
@@ -147,14 +150,14 @@ def check(
             return CheckReport((*findings, Finding("locate", str(exc))))
         booted: str | None = None
         try:
-            booted = _start_any(fw, base)
+            booted = _start_any(fw, base, mode)
         except CoroutineLifecycleError as exc:
             # The sync path would refuse this declaration at first boot —
             # worth flagging — but the declaration itself may be fine, so
             # the dry run continues on the async path.
             findings.append(Finding("lifecycle", str(exc)))
             try:
-                asyncio.run(fw.astart(base))
+                asyncio.run(fw.astart(base, mode))
                 booted = "async"
             except SpocError as async_exc:
                 findings.append(Finding("boot", str(async_exc)))
@@ -171,6 +174,7 @@ def list_records(
     framework_ref: str = DEFAULT_FRAMEWORK_REF,
     kind: str | None = None,
     namespace: str | None = None,
+    mode: str | None = None,
 ) -> list[ComponentEntry]:
     """Enumerate the registry, optionally narrowed by facet. An unknown kind
     fails with the kernel's candidate-naming error; namespaces are an open
@@ -193,7 +197,7 @@ def list_records(
     correct right up until the two disagree. The namespace narrowing stays a
     filter: namespaces are an open set, and it runs over records already reduced
     to one kind."""
-    with _booted(base_dir, framework_ref) as (fw, _):
+    with _booted(base_dir, framework_ref, mode) as (fw, _):
         # Ahead of the read, and staying so: `by_kind` answers an undeclared
         # kind with an empty facet, and "unknown kind" must not degrade into
         # "nothing registered".
@@ -211,8 +215,9 @@ def explain(
     identifier: str,
     base_dir: Path | str,
     framework_ref: str = DEFAULT_FRAMEWORK_REF,
+    mode: str | None = None,
 ) -> ComponentEntry:
     """Resolve one identifier and describe its record. Resolution failures
     are the kernel's own — a typo names the failing segment and candidates."""
-    with _booted(base_dir, framework_ref) as (fw, _):
+    with _booted(base_dir, framework_ref, mode) as (fw, _):
         return ComponentEntry.from_component(fw.resolve(identifier))

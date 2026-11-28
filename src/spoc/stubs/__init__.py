@@ -161,6 +161,7 @@ def render(
     base_dir: Path | str,
     framework_ref: str = DEFAULT_FRAMEWORK_REF,
     strict: bool = False,
+    mode: str | None = None,
 ) -> tuple[Path, str, Manifest]:
     """Describe the project at `base_dir` and render its stub, writing nothing.
 
@@ -172,7 +173,7 @@ def render(
     with import_state():
         sys.path.insert(0, str(base))
         root, framework = locate_root(framework_ref)
-        manifest = describe(framework, base, root)
+        manifest = describe(framework, base, root, mode)
         root_file = getattr(root, "__file__", None)
         if root_file is None:
             raise UnmirrorableRootError(manifest.root_module, ("<no source file>",))
@@ -183,9 +184,10 @@ def generate(
     base_dir: Path | str,
     framework_ref: str = DEFAULT_FRAMEWORK_REF,
     strict: bool = False,
+    mode: str | None = None,
 ) -> StubReport:
-    """Write the stub for the project at `base_dir`."""
-    path, text, manifest = render(base_dir, framework_ref, strict=strict)
+    """Write the stub for the project at `base_dir`, as booted in `mode`."""
+    path, text, manifest = render(base_dir, framework_ref, strict=strict, mode=mode)
     path.write_text(text, encoding="utf-8", newline="\n")
     return StubReport(
         path=path,
@@ -199,13 +201,14 @@ def verify(
     base_dir: Path | str,
     framework_ref: str = DEFAULT_FRAMEWORK_REF,
     strict: bool = False,
+    mode: str | None = None,
 ) -> StubReport:
     """Check the stored stub against the project without modifying it.
 
     A missing stub is a mismatch, not a pass: "no stub" and "current stub" are
     different states, and only one of them is safe to build on.
     """
-    path, expected, manifest = render(base_dir, framework_ref, strict=strict)
+    path, expected, manifest = render(base_dir, framework_ref, strict=strict, mode=mode)
     report = StubReport(
         path=path, entries=len(manifest.entries), degraded=manifest.degraded
     )

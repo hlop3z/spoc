@@ -68,7 +68,7 @@ Three rules, applied to the name as the package exposes it:
 | reachable only through a submodule, never re-exported by the package | **`internal`** |
 
 So `spoc.Framework` is public because `spoc/__init__.py` exports it.
-`spoc.testing.core.mode` is internal because you can only get at it by importing
+`spoc.testing.core.dump_toml` is internal because you can only get at it by importing
 `spoc.testing.core` directly — the promise is on `spoc.testing`, not on the module
 underneath it. And `spoc.scaffold.Origin` is provisional because it says so, and says
 what would settle it:

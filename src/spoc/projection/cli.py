@@ -29,7 +29,7 @@ __all__ = ["register"]
 
 
 def _run_projection(args: argparse.Namespace) -> int:
-    sys.stdout.write(dumps(project(args.path, args.framework)))
+    sys.stdout.write(dumps(project(args.path, args.framework, mode=args.mode)))
     return 0
 
 
@@ -75,6 +75,14 @@ def register(subcommands: argparse._SubParsersAction[argparse.ArgumentParser]) -
         help=(
             "module.path:attribute holding the Framework "
             f"(default: {DEFAULT_FRAMEWORK_REF}, what `spoc init` emits)."
+        ),
+    )
+    parser.add_argument(
+        "--mode",
+        default=None,
+        help=(
+            "Boot this mode instead of spoc.mode, without touching the file "
+            "(default: SPOC_MODE if set, else spoc.mode)."
         ),
     )
     parser.set_defaults(handler=_run_projection)

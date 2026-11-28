@@ -5,7 +5,7 @@ project, boot it in isolation, and try different modes. Nothing here touches
 the kernel — and nothing you boot in a test leaks into the next one.
 
 !!! note "One extra needed"
-The tree builder and mode switcher _write_ TOML, which needs
+The tree builder _writes_ TOML, which needs
 `pip install "spoc[toml]"`. If it's missing, the error says exactly that.
 
 ## Build a throwaway project: `ProjectTree`
@@ -67,21 +67,27 @@ the declaration needs hooks or `KindSpec` details:
 `isolated(base, framework=my_framework)`. Use `start=False` to get an inert
 framework when the thing you're testing _is_ the boot.
 
-## Try another mode: `mode`
+## Try another mode: `mode=`
 
 ```python title="test_modes.py"
 from conftest import MODELS
-from spoc.testing import ProjectTree, isolated, mode
+from spoc.testing import ProjectTree, isolated
 
 
 def test_production_mode(tmp_path):
     base = ProjectTree(apps={"blog": {"models": MODELS}}).build(tmp_path)
 
-    with mode(base, "production"):      # temporarily rewrites spoc.toml
-        with isolated(base, "models") as fw:
-            assert fw.config.project["mode"] == "production"
-    # the file's original bytes are back
+    with isolated(base, "models", mode="production") as fw:
+        assert fw.config.project["mode"] == "production"
+        assert fw.config.mode_source == "argument"
+    # spoc.toml was never touched
 ```
+
+Nothing is written to the tree, so pytest-xdist workers can boot the same tree
+in different modes at once. Without `mode=`, a `SPOC_MODE` set in the
+environment applies, exactly as it does to a real boot. That's handy for
+running a whole suite in staging (`SPOC_MODE=staging pytest`), but it also
+means a stray `SPOC_MODE` in your shell changes what your tests boot.
 
 ## With pytest: the fixtures
 

@@ -9,6 +9,48 @@ the pre-1.0 allowance, where a **minor** was where breaking changes landed.
 What each version increment promises, and for which parts of the surface, is written
 down in [Stability & Versioning](https://hlop3z.github.io/spoc/api/stability/).
 
+## [Unreleased]
+
+### Added
+
+- **Choose the mode without rewriting `spoc.toml`.** `start(base_dir, mode=...)`
+  and `astart(..., mode=...)` boot a mode for that boot only. The `SPOC_MODE`
+  environment variable overrides `spoc.mode` for the whole process. The
+  argument wins over the variable, which wins over the file; an empty
+  `SPOC_MODE` counts as unset, and `mode=""` is refused. The same `mode=`
+  reaches every other boot: `spoc.projection.project`, `spoc.diagnostics.check`
+  / `list_records` / `explain`, `spoc.stubs.render` / `generate` / `verify`, and
+  `spoc.testing.isolated`. `spoc check`, `list`, `explain`, `projection` and
+  `stubs` take `--mode`. `Config.mode_source` reports where the mode came from
+  (`"argument"`, `"environment"`, `"file"` or `"default"`), and
+  `config.project["mode"]` is the mode that actually booted.
+
+  **What a consumer must do:** nothing. A project that sets no override boots
+  exactly as before. A `SPOC_MODE` already present in an environment now takes
+  effect.
+
+### Changed
+
+- **The mode is validated before its environment file is read.** An unknown
+  mode used to open `.env/<mode>.toml` (and fall back to `default.toml`) before
+  failing. It now fails first, so a mode string never becomes a path the loader
+  opens. The error names where the mode came from, and says so when no
+  `spoc.toml` was found (custom modes live in that file).
+
+  **What a consumer must do:** nothing, unless you matched the old message text
+  `Unknown mode 'x'. Valid modes: ...`: it now reads
+  `Unknown mode 'x' (<source>). Valid modes: ...`.
+
+### Removed
+
+- **`spoc.testing.mode`.** It rewrote `spoc.toml` on disk, which a crash could
+  leave behind, two concurrent scopes could clobber, and which dropped the
+  file's comments while it was active.
+
+  **What a consumer must do:** replace `with mode(base, "x"): with
+  isolated(base, ...)` with `with isolated(base, ..., mode="x")`, or pass
+  `mode=` to `start()` directly.
+
 ## [0.9.0] — 2026-08-15
 
 ### Added

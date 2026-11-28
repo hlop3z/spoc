@@ -205,14 +205,19 @@ def _surface(root: ModuleType, framework: Framework) -> tuple[str, tuple[Handle,
     return binding, tuple(handles)
 
 
-def describe(framework: Framework, base_dir: Path | str, root: ModuleType) -> Manifest:
+def describe(
+    framework: Framework,
+    base_dir: Path | str,
+    root: ModuleType,
+    mode: str | None = None,
+) -> Manifest:
     """Collect-only boot of `framework`, returned as a manifest.
 
     Discovery runs; initialization does not. The framework is returned to its
     pre-description state before this returns, on both the success and the
     failure path, so describing a project is never a way to half-start it.
     """
-    with collected(framework, base_dir) as discovered:
+    with collected(framework, base_dir, mode) as discovered:
         projection = projection_of(discovered)
         binding, handles = _surface(root, discovered)
         return Manifest(

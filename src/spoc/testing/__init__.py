@@ -8,7 +8,7 @@ any test runner or from a plain script:
 .. code-block:: python
 
     from pathlib import Path
-    from spoc.testing import ProjectTree, isolated, mode
+    from spoc.testing import ProjectTree, isolated
 
     tree = ProjectTree(apps={"blog": {"models": MODELS_SOURCE}})
     base = tree.build(Path(tmp))
@@ -20,14 +20,13 @@ Pytest surfaces the same pieces as fixtures through the in-distribution
 plugin (:mod:`spoc.testing.plugin`); nothing here requires pytest.
 """
 
-from .core import MissingDependencyError, import_state, isolated, mode
+from .core import MissingDependencyError, import_state, isolated
 from .tree import ProjectTree
 
 __all__ = [
     # Isolation
     "isolated",
     "import_state",
-    "mode",
     # Tree building
     "ProjectTree",
     # Errors
